@@ -6,21 +6,25 @@ Out-of-tree GKI 2.0 kernel modules for MediaTek MT6765 / MT6762 (Android 15 ACK 
 
 ## Overview / 概述
 
-- **Base kernel / 基础内核**: Google `android15-6.6` ACK (`6.6.143-android15-8`, commit `170954b20ad9`, build `16498190`, `gki_defconfig`)
+- **Base kernel / 基础内核**: Unmodified Google `android15-6.6` ACK (`6.6.143-android15-8`, commit `170954b20ad9307c64c3ce705b609f50852e65ad`, build `16498190`, `gki_defconfig`)
+- **Why only `modules/` / 为什么只有外部模块**: Under Android GKI 2.0, the core Linux 6.6 kernel image (`Image.gz`) is built unmodified from upstream Google Android Common Kernel ([`kernel/common`](https://android.googlesource.com/kernel/common), branch `android15-6.6`) with zero in-tree MediaTek patches. All MT6765 / MT6762 SoC drivers live out-of-tree in `modules/`.
 - **Target SoC / 目标芯片**: MediaTek MT6765 / MT6762 (Cortex-A53, PowerVR GE8320, MT6357 PMIC/Codec, MT6631 Wi-Fi/BT)
 - **Scope / 范围**: SoC-generic drivers only (40 `.ko` modules). Board-specific peripheral drivers (panels, touchscreens, sensors, chargers) are maintained separately in device repositories.
+- **Prebuilt SoC bundle / 预编译开发包**: Download `mt6765-gki-6.6.143-prebuilt-v2.0.1.tar.gz` (`Image.gz` + 40 compiled SoC `.ko` modules + `Module.symvers` + `gki_defconfig`) from [Releases (`v2.0.1`)](https://github.com/Chanyouhi/MT6765-GKI-6.6-Kernel/releases/tag/v2.0.1).
 - **Reference device / 参考设备仓库**: [Chanyouhi/BF61-Linux6.6-Android17-ROM](https://github.com/Chanyouhi/BF61-Linux6.6-Android17-ROM)
 
 ## Directory Structure / 目录结构
 
 ```text
 MT6765-GKI-6.6-Kernel/
+├── build.sh                          # Standalone one-command build script for all 40 modules
 ├── gki_meta/
 │   ├── gki-info.txt                  # Upstream ACK release/build metadata
 │   ├── gki_defconfig                 # Upstream gki_defconfig
 │   ├── ack_gcc_out.config            # Kernel .config used for 6.6.143-android15-8
 │   ├── Module.symvers                # GKI kernel symbol table
 │   └── ack_gcc_s2_combined.symvers   # Combined GKI + Stage-1 symbol table
+├── vendor_headers/                   # Minimal self-contained MediaTek headers required by conn/
 ├── modules/
 │   ├── stage1/   (11 modules)        # Core boot drivers
 │   ├── stage2/   (25 modules)        # Display, GPU, USB, audio, connectivity, SoC drivers
@@ -43,14 +47,12 @@ MT6765-GKI-6.6-Kernel/
 - GPU: `pvrsrvkm` (PowerVR Rogue GE8320)
 - USB: `phy-mtk-tphy`, `musb_hdrc`, `mediatek_musb`
 - Audio: `snd-soc-mt6357` (includes PMIC ACCDET EINT0 3.5mm jack detection), `snd-soc-mt6765-afe`, `snd-soc-mt6765-mt6357`
-- Connectivity (MT6631): `cfg80211`, `wmt_drv`, `connadp`, `wlan_drv_gen4m`, `wmt_chrdev_wifi`, `bt_drv_connac1x`
+- Connectivity (MT6631): `cfg80211`, `wmt_drv`, `connadp`, `wlan_6765_axi`, `wmt_wifi_chrdev`, `bt_drv_connac1x`
 - SoC misc & suspend: `i2c-mt65xx`, `mt6577_auxadc`, `mtk_thermal`, `mt6765-cpufreq`, `mt6765_spm_gki`
 
 ## Build Instructions / 编译步骤
 
-The base kernel uses upstream Google `android15-6.6` ACK without in-tree MTK drivers and is not mirrored in this repository.
-
-### 1. Fetch and build the base ACK kernel
+### 1. Fetch and prepare the upstream GKI 6.6 kernel
 ```bash
 git clone --depth=1 https://android.googlesource.com/kernel/common -b android15-6.6 ack_common
 cd ack_common
@@ -63,23 +65,13 @@ make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image.gz modules_prepare
 ```
 
-### 2. Build out-of-tree MT6765 modules
+### 2. Build all 40 out-of-tree MT6765 modules
 ```bash
-KDIR=/path/to/ack_common/out
-CROSS=aarch64-linux-gnu-
-
-make -C "$KDIR" M="$PWD/modules/stage1" ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-make -C "$KDIR" M="$PWD/modules/extra"  ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-
-cat "$KDIR/Module.symvers" modules/stage1/Module.symvers modules/extra/Module.symvers > /tmp/s2.symvers
-
-make -C "$KDIR" M="$PWD/modules/stage2"          KBUILD_EXTRA_SYMBOLS=/tmp/s2.symvers ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-make -C "$KDIR" M="$PWD/modules/stage2/phy_dsi"  KBUILD_EXTRA_SYMBOLS=/tmp/s2.symvers ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-make -C "$KDIR" M="$PWD/modules/stage2/cfg80211" KBUILD_EXTRA_SYMBOLS=/tmp/s2.symvers ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-make -C "$KDIR" M="$PWD/modules/stage2/conn"     KBUILD_EXTRA_SYMBOLS=/tmp/s2.symvers ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
-make -C "$KDIR" M="$PWD/modules/spm"             KBUILD_EXTRA_SYMBOLS=/tmp/s2.symvers ARCH=arm64 CROSS_COMPILE="$CROSS" -j$(nproc) modules
+KDIR=/path/to/ack_common/out ./build.sh
 ```
+Compiled `.ko` modules and `MT6765_SoC.symvers` are written to `./out/`.
 
-## License
+## License & Upstream Source Attribution / 开源协议与上游源码声明
 
-GPL-2.0. See [`LICENSE`](LICENSE).
+- **Linux Kernel & Android Common Kernel (`Image.gz`)**: Licensed under the **GNU General Public License v2.0 (GPL-2.0)**. Upstream source: [Google Android Common Kernel (`kernel/common`)](https://android.googlesource.com/kernel/common), branch `android15-6.6`, commit `170954b20ad9307c64c3ce705b609f50852e65ad`, built with `gki_defconfig`.
+- **Out-of-tree kernel modules (`modules/`, `vendor_headers/`)**: Licensed under **GPL-2.0** (see [`LICENSE`](LICENSE)), except where individual source files declare compatible dual licenses (e.g., Imagination PowerVR `modules/stage2/pvr/` under **Dual MIT/GPL-2.0**, and portions of `modules/stage2/conn/` under **Dual BSD/GPL-2.0**). Original copyright notices and SPDX headers are preserved in each file.

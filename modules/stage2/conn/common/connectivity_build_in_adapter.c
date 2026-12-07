@@ -9,7 +9,9 @@
 #define DFT_TAG "[CONNADP]"
 #include "connectivity_build_in_adapter.h"
 
-#include <kernel/sched/sched.h>
+#include <linux/sched.h>
+#include <linux/sched/signal.h>
+struct rq;
 
 /*device tree mode*/
 #ifdef CONFIG_OF

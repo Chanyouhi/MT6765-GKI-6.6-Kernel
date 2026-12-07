@@ -1,5 +1,5 @@
 # BF61 v2.0 Stage 2: out-of-tree connectivity modules against GKI 6.6.143
-MTK_VENDOR := /var/tmp/opencode_bf61_arch/src
+MTK_VENDOR := $(abspath $(src)/../../../vendor_headers)
 export MTK_VENDOR
 export CONFIG_MTK_COMBO=y
 export CONFIG_MTK_COMBO_COMM=y
@@ -62,7 +62,7 @@ endif
 ifeq ($(CONFIG_MTK_PMIC_NEW_ARCH),y)
 subdir-ccflags-y += -I$(MTK_VENDOR)/drivers/misc/mediatek/pmic/include
 endif
-subdir-ccflags-y += -I$(MTK_VENDOR)/drivers/mmc/core
+subdir-ccflags-y += -I$(srctree) -I$(srctree)/net -I$(srctree)/drivers/mmc/core -I$(MTK_VENDOR)/drivers/mmc/core
 subdir-ccflags-y += -I$(MTK_VENDOR)/drivers/misc/mediatek/eccci/$(MTK_PLATFORM)
 subdir-ccflags-y += -I$(MTK_VENDOR)/drivers/misc/mediatek/eccci/
 subdir-ccflags-y += -I$(MTK_VENDOR)/drivers/clk/mediatek/
