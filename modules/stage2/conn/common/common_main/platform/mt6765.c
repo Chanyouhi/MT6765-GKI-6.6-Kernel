@@ -462,7 +462,8 @@ static INT32 consys_clk_get_from_dts(struct platform_device *pdev)
 		}
 	}
 	pm_runtime_enable(&pdev->dev);
-	WMT_PLAT_PR_INFO("CONN power domain attached (runtime PM)\n");
+	dev_pm_syscore_device(&pdev->dev, true);
+	WMT_PLAT_PR_INFO("CONN power domain attached (runtime PM + syscore)\n");
 	return 0;
 }
 

@@ -222,8 +222,8 @@ static u32 spm_psci_state = BF61_PSCI_SUSPEND_STATE;
 static bool spm_psci_cpu_pm = true;
 static u32 spm_timer_sec = SPM_DEFAULT_TIMER_SEC;
 static u32 spm_resource_req;
-static bool spm_use_psci_deep = true;
-static bool spm_use_cmd2;
+static bool spm_use_psci_deep = false;
+static bool spm_use_cmd2 = true;
 static bool spm_ready;
 static int spm_irq = -1;
 static unsigned long spm_irq_count;
@@ -415,7 +415,7 @@ static void mt6765_spm_pre_wfi_snapshot(void)
 	if (!spm_base)
 		return;
 
-	spm_last_pre_wfi_ns = ktime_get_ns();
+	spm_last_pre_wfi_ns = ktime_get_mono_fast_ns();
 	spm_last_pre_wfi_pwr = readl_relaxed(spm_base + SPM_PWR_STATUS);
 	spm_last_pre_wfi_rsv2 = readl_relaxed(spm_base + SPM_SW_RSV_2);
 	spm_last_pre_wfi_reg13 = readl_relaxed(spm_base + SPM_PCM_REG13_DATA);
@@ -1008,10 +1008,12 @@ out:
 
 	spm_last_ret = ret;
 	spm_sleep_count++;
-	pr_info("spm_cmd2 exit #%lu ret=%d wr=%s assert=0x%08x r12=0x%08x timer=0x%08x wdt=0x%08x pasr=0x%08x pwr=0x%08x reg15=0x%08x\n",
+	pr_info("spm_cmd2 exit #%lu ret=%d wr=%s assert=0x%08x r12=0x%08x timer=0x%08x wdt=0x%08x pasr=0x%08x off26m=%u%% pwr=0x%08x reg15=0x%08x\n",
 		spm_sleep_count, ret, spm_last_wr, spm_last_assert_pc,
 		spm_last_wake_sta, spm_last_timer_out, spm_last_wdt_out,
-		spm_last_pasr_dpd0, spm_last_pwr_sta, spm_last_reg15);
+		spm_last_pasr_dpd0,
+		spm_last_timer_out ? (u32)(100ULL * spm_last_pasr_dpd0 / spm_last_timer_out) : 0,
+		spm_last_pwr_sta, spm_last_reg15);
 	return ret;
 }
 
@@ -1998,8 +2000,13 @@ static int __init mt6765_spm_suspend_init(void)
 	 * non-ready BL31 firmware keeps this gate closed.
 	 */
 	spm_ready = (st == 2 && spm_irq > 0 && reg15 != 0);
-	pr_info("true SPM gate: %s (fw=%lu irq=%d reg15=0x%08x)\n",
-		spm_ready ? "ready" : "closed", st, spm_irq, reg15);
+	if (!spm_ready && spm_use_cmd2) {
+		pr_warn("SPM not ready at init; falling back to hybrid suspend\n");
+		spm_use_cmd2 = false;
+	}
+	pr_info("true SPM gate: %s (fw=%lu irq=%d reg15=0x%08x mode=%s)\n",
+		spm_ready ? "ready" : "closed", st, spm_irq, reg15,
+		spm_use_cmd2 ? "spm_cmd2" : "hybrid");
 
 	spm_kobj = kobject_create_and_add("mt6765_spm", kernel_kobj);
 	if (spm_kobj) {
@@ -2106,7 +2113,7 @@ static void mt6765_spm_syscore_resume(void)
 		spm_last_isr);
 }
 
-static struct syscore_ops mt6765_spm_syscore_ops = {
+static struct syscore_ops __maybe_unused mt6765_spm_syscore_ops = {
 	.suspend = mt6765_spm_syscore_suspend,
 	.resume  = mt6765_spm_syscore_resume,
 };
@@ -2134,16 +2141,17 @@ static int __init mt6765_spm_gki_module_init(void)
 	if (spm_cpuhp_state < 0)
 		pr_warn("cpuhp_setup_state failed: %d\n", spm_cpuhp_state);
 
-	register_syscore_ops(&mt6765_spm_syscore_ops);
+	suspend_set_ops(&mt6765_spm_suspend_ops);
 	register_trace_android_rvh_psci_cpu_suspend(mt6765_rvh_psci_cpu_suspend, NULL);
-	pr_info("MT6765 GKI 2.0 SPM module ready (L%d, timer=%u, sspm=%d, cpuhp=%d)\n",
+	pr_info("MT6765 GKI 2.0 SPM module ready (mode=%s, L%d, timer=%u, sspm=%d, cpuhp=%d)\n",
+		spm_use_cmd2 ? "spm_cmd2" : "hybrid",
 		spm_s1_level, spm_timer_sec, sspm_enable, spm_cpuhp_state);
 	return 0;
 }
 
 static void __exit mt6765_spm_gki_module_exit(void)
 {
-	unregister_syscore_ops(&mt6765_spm_syscore_ops);
+	suspend_set_ops(NULL);
 	if (spm_cpuhp_state >= 0)
 		cpuhp_remove_state_nocalls(spm_cpuhp_state);
 	if (spm_kobj) {

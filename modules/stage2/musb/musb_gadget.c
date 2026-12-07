@@ -17,6 +17,7 @@
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/slab.h>
+#include <linux/power_supply.h>
 
 #include <linux/usb/typec.h>
 #include "musb_core.h"
@@ -247,6 +248,35 @@ static void musb_usb_suspend_unlock(struct musb *musb)
 	if (musb->usb_lock)
 		__pm_relax(musb->usb_lock);
 }
+
+static struct musb *bf61_psy_musb;
+static struct delayed_work bf61_vbus_relax_work;
+
+static void bf61_vbus_relax_fn(struct work_struct *work)
+{
+	struct musb *musb = bf61_psy_musb;
+
+	if (!musb)
+		return;
+	if (power_supply_is_system_supplied() == 0) {
+		musb->is_active = 0;
+		bf61_usb_notify_state(false, false);
+		musb_usb_suspend_unlock(musb);
+	}
+}
+
+static int bf61_psy_notify(struct notifier_block *nb,
+			   unsigned long event, void *data)
+{
+	if (event == PSY_EVENT_PROP_CHANGED && bf61_psy_musb)
+		schedule_delayed_work(&bf61_vbus_relax_work,
+				      msecs_to_jiffies(200));
+	return NOTIFY_OK;
+}
+
+static struct notifier_block bf61_psy_nb = {
+	.notifier_call = bf61_psy_notify,
+};
 
 /* ----------------------------------------------------------------------- */
 
@@ -2050,6 +2080,9 @@ int musb_gadget_setup(struct musb *musb)
 	if (status)
 		goto err;
 
+	bf61_psy_musb = musb;
+	INIT_DELAYED_WORK(&bf61_vbus_relax_work, bf61_vbus_relax_fn);
+	power_supply_reg_notifier(&bf61_psy_nb);
 	bf61_usb_notify_state(false, false);
 	return 0;
 err:
@@ -2065,6 +2098,9 @@ void musb_gadget_cleanup(struct musb *musb)
 	if (musb->port_mode == MUSB_HOST)
 		return;
 
+	power_supply_unreg_notifier(&bf61_psy_nb);
+	cancel_delayed_work_sync(&bf61_vbus_relax_work);
+	bf61_psy_musb = NULL;
 	cancel_delayed_work_sync(&musb->gadget_work);
 	bf61_android_usb_exit();
 	musb_usb_suspend_unlock(musb);
@@ -2225,9 +2261,12 @@ void musb_g_suspend(struct musb *musb)
 	 */
 	if ((devctl & MUSB_DEVCTL_VBUS) != MUSB_DEVCTL_VBUS) {
 		musb->is_active = 0;
+		bf61_usb_notify_state(false, false);
 		musb_usb_suspend_unlock(musb);
 		return;
 	}
+	if (bf61_psy_musb)
+		schedule_delayed_work(&bf61_vbus_relax_work, msecs_to_jiffies(500));
 
 	switch (musb_get_state(musb)) {
 	case OTG_STATE_B_IDLE:
