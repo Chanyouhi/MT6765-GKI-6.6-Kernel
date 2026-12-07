@@ -1,0 +1,13 @@
+*.o
+*.ko
+*.cmd
+*.mod
+*.mod.c
+*.mod.o
+*.a
+*.d
+.*.d
+modules.order
+.tmp_versions/
+*.img
+*.gz

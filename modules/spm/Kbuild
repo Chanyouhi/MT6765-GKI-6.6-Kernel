@@ -1,0 +1,1 @@
+obj-m := mt6765_spm_gki.o

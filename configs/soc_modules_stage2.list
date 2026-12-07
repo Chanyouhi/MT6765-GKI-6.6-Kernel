@@ -1,0 +1,14 @@
+# MT6765/MT6762 Stage-2 GKI modules (/vendor/lib/modules)
+mt6765_spm_gki.ko
+mt6765-cpufreq.ko
+mtk_thermal.ko
+pvrsrvkm.ko
+snd-soc-mt6357.ko
+snd-soc-mt6765-afe.ko
+snd-soc-mt6765-mt6357.ko
+cfg80211.ko
+wmt_drv.ko
+connadp.ko
+wlan_drv_gen4m.ko
+wmt_chrdev_wifi.ko
+bt_drv_connac1x.ko
